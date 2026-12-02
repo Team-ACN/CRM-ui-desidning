@@ -147,6 +147,10 @@ const inr = (n) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN')}
 
 // Received = the full amount has come in (from the API). Yes / No, no colour; "—" if unknown.
 const isPaid = (received, price) => (price == null ? null : (received || 0) >= price);
+function boolBadge(value, trueClass = 'bg-emerald-100 text-emerald-700', falseClass = 'bg-neutral-100 text-neutral-500') {
+  return <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${value ? trueClass : falseClass}`}>{value ? 'True' : 'False'}</span>;
+}
+
 function yesNo(value) {
   if (value == null) return <span className="text-neutral-400">—</span>;
   return value ? <span className="font-semibold text-neutral-900">Yes</span> : <span className="text-neutral-500">No</span>;
@@ -604,17 +608,12 @@ const LegalDocServicePage = () => {
               <th className="px-4 py-4">Name</th>
               <th className="px-4 py-4">Number</th>
               <th className="px-4 py-4">Connection Status</th>
+              <th className="px-4 py-4 min-w-[130px]">Invoice ID</th>
               <th className="px-4 py-4">Service Name</th>
-              <th className="px-4 py-4 min-w-[110px]">Invoice ID</th>
               <th className="px-4 py-4">Service ID</th>
-              <th className="px-4 py-4">Status</th>
-              <th className="px-4 py-4">Stage</th>
               <th className="px-4 py-4">Lost</th>
               <th className="px-4 py-4">Doc Received</th>
-              <th className="px-4 py-4">Adv Price</th>
               <th className="px-4 py-4">Adv Received</th>
-              <th className="px-4 py-4">Service Price</th>
-              <th className="px-4 py-4">Service Amt Received</th>
               <th className="px-4 py-4">Agent Name</th>
               <th className="px-4 py-4">Agent No</th>
               <th className="pl-4 pr-6 py-4">KAM</th>
@@ -715,21 +714,16 @@ const LegalDocServicePage = () => {
                       )}
                     </td>
                   )}
-                  <td className="px-4 py-3 text-neutral-700 font-medium border-b border-neutral-100">{serviceLabel(row.serviceName)}</td>
                   <td className="px-4 py-3 font-mono text-neutral-500 border-b border-neutral-100">{row.billing.invoiceId || '—'}</td>
+                  <td className="px-4 py-3 text-neutral-700 font-medium border-b border-neutral-100">{serviceLabel(row.serviceName)}</td>
                   <td className="px-4 py-3 font-mono text-neutral-500 border-b border-neutral-100">{row.service.vaultServiceId || '—'}</td>
-                  <td className="px-4 py-3 text-neutral-700 border-b border-neutral-100">{row.billing.workStatus || '—'}</td>
-                  <td className="px-4 py-3 text-neutral-700 border-b border-neutral-100">{row.billing.workStage || '—'}</td>
                   <td className="px-4 py-3 border-b border-neutral-100">
                     {row.service.lost && (
                       <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-100 text-red-700">Lost</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 border-b border-neutral-100">{yesNo(row.service.documentsReceived ?? null)}</td>
-                  <td className="px-4 py-3 border-b border-neutral-100 tabular-nums">{inr(row.billing.advancePrice)}</td>
-                  <td className="px-4 py-3 border-b border-neutral-100">{yesNo(isPaid(row.billing.advanceAmountReceived, row.billing.advancePrice))}</td>
-                  <td className="px-4 py-3 border-b border-neutral-100 tabular-nums">{inr(row.billing.servicePrice)}</td>
-                  <td className="px-4 py-3 border-b border-neutral-100">{yesNo(isPaid(row.billing.serviceAmountReceived, row.billing.servicePrice))}</td>
+                  <td className="px-4 py-3 border-b border-neutral-100">{boolBadge(row.service.documentsReceived)}</td>
+                  <td className="px-4 py-3 border-b border-neutral-100">{boolBadge(isPaid(row.billing.advanceAmountReceived, row.billing.advancePrice))}</td>
                   {isFirstOfRequest && (
                     <td rowSpan={requestRowSpan} className="px-4 py-3 text-neutral-700 border-b border-neutral-100">
                       {row.agentName}
