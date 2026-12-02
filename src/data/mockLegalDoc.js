@@ -12,7 +12,10 @@
 //          connections (only if client): [{ id, timestamp, kamId, kamName, medium, direction,
 //            status: CONNECTION_STATUS_OPTIONS, notes, callbackAt }],
 //          services: [{ id, name: SERVICE_NAME_OPTIONS, documentsReceived, advanceReceived,
-//            vaultServiceId: string|null, lost }]
+//            vaultServiceId: string|null, lost,
+//            invoiceId, servicePrice, advancePrice, serviceAmountReceived, advanceAmountReceived }]
+//          (documents/advance/invoice/prices/amounts all come from the backend API — the CRM only
+//          marks a service lost)
 //        }]
 //      }]
 // `status` is now a log, not a flat value — the request's current stage is its last entry
@@ -1829,7 +1832,8 @@ function toSavedShape(oldRequest) {
         name: s.name,
         documentsReceived: !!(s.documents?.length && s.documents.every((d) => d.received)),
         advanceReceived: !!c.paymentReceived,
-        vaultServiceId: null,
+        // Mock: about 3 in 5 seeded services already have their Service ID entered.
+        vaultServiceId: seedSvcIdSeq % 5 < 3 ? `SRV-${10200 + seedSvcIdSeq}` : null,
         lost: s.status === 'lost',
         qty: s.qty || 1,
         chargeableAmount: s.chargeableAmount ?? null,
@@ -1882,7 +1886,7 @@ function buildSeedRecords() {
 // (CPC715 agent+2 clients all multi-service, CPC722 three clients-only all multi-service except
 // one, CPC738 agent-only with 4 services, CPC751 agent+2 clients all multi-service) so the
 // Service page's request-grouping has real multi-POC/multi-service variety to show.
-const STORAGE_KEY = 'acn_legal_doc_records_v19';
+const STORAGE_KEY = 'acn_legal_doc_records_v20';
 
 function loadRecords() {
   const seeds = buildSeedRecords();
@@ -2194,6 +2198,31 @@ export function toggleServiceAdvanceReceived(agentId, requestId, clientIndex, se
 
 // Per-service lost, independent of the request's own status — a request can stay in 'service'
 // with one service lost and another still being delivered.
+// Billing for one service, as the API sends it: its own invoice, the service and advance price,
+// and how much of each has come in. Until the API is wired, records without these fields get a
+// stable mock (price list, advance = 50%, and per service: nothing paid / advance paid / fully paid).
+export const SERVICE_STAGES = ['Documents', 'Drafting', 'Submitted', 'Processing', 'Completed'];
+export const SERVICE_PROGRESS = ['In progress', 'On hold', 'Completed'];
+
+export function serviceBilling(service) {
+  const qty = service.qty || 1;
+  const listed = SERVICE_PRICES[service.name]?.clientPrice ?? SERVICE_PRICES[service.name]?.agentPrice ?? null;
+  const servicePrice = service.servicePrice ?? service.chargeableAmount ?? (listed != null ? listed * qty : null);
+  const advancePrice = service.advancePrice ?? (servicePrice != null ? Math.round(servicePrice / 2) : null);
+  let seed = 0;
+  for (const ch of String(service.id || service.name)) seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
+  // 0 nothing paid · 1 advance paid · 2 fully paid — services with a Service ID are further along.
+  const stage = service.vaultServiceId ? 1 + (seed % 2) : service.advanceReceived ? 1 : seed % 3 === 2 ? 1 : 0;
+  const advanceAmountReceived = service.advanceAmountReceived ?? (stage >= 1 ? advancePrice : 0);
+  const serviceAmountReceived = service.serviceAmountReceived ?? (stage === 2 ? servicePrice : advanceAmountReceived);
+  // Some services have no invoice yet (the API hasn't sent one) — shown as "—".
+  const invoiceId = service.invoiceId !== undefined ? service.invoiceId : seed % 5 === 0 ? null : `INV-${String(10000 + seed).slice(-5)}`;
+  // Work stage and status, as the API reports them; nothing until there's a Service ID.
+  const workStage = service.workStage ?? (service.vaultServiceId ? SERVICE_STAGES[stage === 2 ? 3 + (seed % 2) : seed % 3] : null);
+  const workStatus = service.workStatus ?? (workStage === 'Completed' ? 'Completed' : workStage ? SERVICE_PROGRESS[seed % 4 === 0 ? 1 : 0] : null);
+  return { invoiceId, servicePrice, advancePrice, serviceAmountReceived, advanceAmountReceived, workStage, workStatus };
+}
+
 export function toggleServiceLost(agentId, requestId, clientIndex, serviceName) {
   const request = getRequest(agentId, requestId);
   const service = request?.clients[clientIndex]?.services.find((s) => s.name === serviceName);

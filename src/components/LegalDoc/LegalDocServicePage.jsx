@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { MultiFilterSelect, FilterSelect } from '../Edge/FilterControls';
 import AgentIdentityCard from '../shared/AgentIdentityCard';
-import LegalSearchSelect from '../shared/LegalSearchSelect';
 import SegmentedToggle from '../shared/SegmentedToggle';
 import WhatsAppLogo from '../shared/WhatsAppLogo';
 import CallbackCalendarAndTimePicker from '../shared/CallbackCalendarAndTimePicker';
@@ -32,12 +31,9 @@ import {
   getLegalDocRecords,
   setAgentLegalStatus,
   addClientConnection,
-  addServiceToClient,
-  toggleServiceDocumentsReceived,
-  toggleServiceAdvanceReceived,
   toggleServiceLost,
   setServiceVaultId,
-  setClientInvoiceId,
+  serviceBilling,
   effectiveStage,
   currentStatus,
   REQUEST_STATUS_OPTIONS,
@@ -129,10 +125,6 @@ function serviceAt(request) {
   return entry ? entry.time : request.createdAt;
 }
 
-function boolBadge(value, trueClass = 'bg-emerald-100 text-emerald-700', falseClass = 'bg-neutral-100 text-neutral-500') {
-  return <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${value ? trueClass : falseClass}`}>{value ? 'True' : 'False'}</span>;
-}
-
 const serviceLabel = (name) => SERVICE_NAME_OPTIONS.find((s) => s.value === name)?.label || name;
 
 function clientLabel(client) {
@@ -150,192 +142,118 @@ const LOST_FILTER_OPTIONS = [
   { value: 'false', label: 'False' },
 ];
 
-// Client-level Invoice ID — one per client, shared across every service listed below it, so it
-// gets its own small field + Save instead of being repeated inside each service's accordion.
-const InvoiceIdField = ({ client, onSave }) => {
-  const [value, setValue] = useState(client.invoiceId || '');
-  const [saved, setSaved] = useState(false);
-  const hasChanges = value.trim() !== (client.invoiceId || '');
+const inr = (n) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN')}`);
 
-  const handleSave = () => {
-    if (!hasChanges) return;
-    onSave(value.trim() || null);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
-  };
+// Received = the full amount has come in (from the API). Yes / No, no colour; "—" if unknown.
+const isPaid = (received, price) => (price == null ? null : (received || 0) >= price);
+function yesNo(value) {
+  if (value == null) return <span className="text-neutral-400">—</span>;
+  return value ? <span className="font-semibold text-neutral-900">Yes</span> : <span className="text-neutral-500">No</span>;
+}
 
+// Service ID: letters, digits and dashes, 4–24 long (e.g. SRV-10234), and not already on
+// another service. Returns the problem, or '' when it's fine.
+function serviceIdError(value, taken) {
+  const v = value.trim();
+  if (!v) return '';
+  if (!/^[A-Za-z0-9-]{4,24}$/.test(v)) return 'Invalid ID — letters, numbers and - only (4–24)';
+  if (taken(v)) return `Already used on ${taken(v)}`;
+  return '';
+}
+
+// Shown only while the service has no ID: once saved it's fixed (no editing).
+function ServiceIdInput({ taken, onSave }) {
+  const [draft, setDraft] = useState('');
+  const changed = draft.trim() !== '';
+  const error = changed ? serviceIdError(draft, taken) : '';
+  const save = () => changed && !error && onSave(draft.trim() || null);
   return (
-    <div className="border border-neutral-200 rounded-2xl p-4">
-      <div className="text-[11px] text-neutral-400 mb-1">Invoice ID</div>
-      <div className="flex items-center gap-2">
+    <div className="min-w-0">
+      <div className="flex items-center gap-1.5">
         <input
           type="text"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Add invoice ID..."
-          className="flex-1 border border-neutral-200 rounded-xl px-3 py-1.5 text-[13px] font-mono outline-none focus:border-neutral-400"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && save()}
+          placeholder="Add service ID"
+          className={`flex-1 min-w-0 h-7 border rounded-lg px-2 text-[13px] font-mono outline-none ${error ? 'border-red-300 focus:border-red-400' : 'border-neutral-200 focus:border-neutral-400'}`}
         />
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={!hasChanges}
-          className="flex items-center gap-1.5 px-4 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl font-medium text-[13px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-neutral-900"
-        >
-          {saved ? <Check size={14} /> : 'Save'}
-        </button>
+        {changed && (
+          <button type="button" disabled={!!error} onClick={save} className="h-7 px-2.5 rounded-lg bg-neutral-900 text-white text-[13px] font-medium hover:bg-neutral-800 disabled:opacity-30">
+            Save
+          </button>
+        )}
       </div>
+      {error && <p className="mt-1 text-[11px] text-red-600">{error}</p>}
     </div>
   );
-};
+}
 
-// Flat list — one row per service: name + Lost toggle on top, Service ID · Docs received
-// toggle · Advance received toggle underneath, no per-row expand/Save. Edits are buffered
-// locally and committed together by the single Save button at the bottom (Lost toggles
-// immediately — it's a status change, not a draft field). Own local state (reset by the `key`
-// the caller puts on it, one per client) so edits don't leak between clients.
-const ServicesEditor = ({ services, onSaveVaultId, onToggleDocsReceived, onToggleAdvanceReceived, onToggleLost, onAddServiceByName }) => {
-  const [draft, setDraft] = useState(() =>
-    Object.fromEntries(
-      services.map((s) => [s.name, { vaultId: s.vaultServiceId || '', documentsReceived: !!s.documentsReceived, advanceReceived: !!s.advanceReceived }])
-    )
-  );
-  const [saved, setSaved] = useState(false);
+const dash = <span className="text-neutral-400">—</span>;
 
-  const hasChanges = services.some((s) => {
-    const d = draft[s.name];
-    return (
-      d &&
-      (d.vaultId.trim() !== (s.vaultServiceId || '') || d.documentsReceived !== !!s.documentsReceived || d.advanceReceived !== !!s.advanceReceived)
-    );
-  });
-
-  // A service added via the inline search bar below isn't in `draft` yet (it's seeded once on
-  // mount) — fall back to its own current values so toggling/typing on it doesn't drop the other
-  // fields of its draft entry.
-  const baseDraft = (name) => {
-    const s = services.find((x) => x.name === name);
-    return { vaultId: s?.vaultServiceId || '', documentsReceived: !!s?.documentsReceived, advanceReceived: !!s?.advanceReceived };
-  };
-
-  const toggleDraft = (name, field) => {
-    setDraft((prev) => {
-      const current = prev[name] || baseDraft(name);
-      return { ...prev, [name]: { ...current, [field]: !current[field] } };
-    });
-  };
-
-  const setVaultIdDraft = (name, value) => {
-    setDraft((prev) => ({ ...prev, [name]: { ...(prev[name] || baseDraft(name)), vaultId: value } }));
-  };
-
-  const flashSaved = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
-  };
-
-  const handleSaveAll = () => {
-    if (!hasChanges) return;
-    services.forEach((s) => {
-      const d = draft[s.name];
-      if (!d) return;
-      if (d.vaultId.trim() !== (s.vaultServiceId || '')) onSaveVaultId(s.name, d.vaultId.trim() || null);
-      if (d.documentsReceived !== !!s.documentsReceived) onToggleDocsReceived(s.name);
-      if (d.advanceReceived !== !!s.advanceReceived) onToggleAdvanceReceived(s.name);
-    });
-    flashSaved();
-  };
-
-  // Lost and Add Service both commit immediately (unlike the Docs/Advance/Service ID fields
-  // above, which buffer into `draft`) — flash the Save button anyway so it's obvious the action
-  // actually went through.
-  const handleToggleLost = (name) => {
-    onToggleLost(name);
-    flashSaved();
-  };
-
-  const handleAddServiceByName = (name) => {
-    onAddServiceByName(name);
-    flashSaved();
-  };
-
-  const toggleClass = (active) =>
-    `flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium transition-colors whitespace-nowrap ${
-      active ? 'bg-white border-neutral-900 text-neutral-900 font-semibold' : 'bg-neutral-100 border-transparent text-neutral-500 hover:bg-neutral-200'
-    }`;
-
-  return (
-    <div className="space-y-2">
-      <div className="border border-neutral-200 rounded-2xl divide-y divide-neutral-100">
-        {services.map((s) => {
-          const d = draft[s.name] || { vaultId: s.vaultServiceId || '', documentsReceived: !!s.documentsReceived, advanceReceived: !!s.advanceReceived };
-          return (
-            <div key={s.name} className={`px-4 py-3 space-y-2 ${s.lost ? 'bg-red-50/40' : ''}`}>
-              <div className="flex items-center gap-2">
-                <span className="flex-1 min-w-0 truncate font-medium text-neutral-800 text-[13px]">
-                  {serviceLabel(s.name)}
-                  {(s.qty || 1) > 1 ? ` ×${s.qty}` : ''}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleToggleLost(s.name)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium transition-colors shrink-0 ${
-                    s.lost
-                      ? 'bg-red-100 border-red-200 text-red-600 hover:bg-red-200'
-                      : 'bg-white border-neutral-200 text-neutral-500 hover:text-neutral-800 hover:bg-neutral-50'
-                  }`}
-                >
-                  {s.lost ? (
-                    <>
-                      <RotateCcw size={13} /> Reopen
-                    </>
-                  ) : (
-                    <>
-                      <Ban size={13} /> Lost
-                    </>
-                  )}
-                </button>
+// One card per service. Invoice, docs and amounts come from the API ("—" until they do); here
+// you only add the Service ID and mark a service lost.
+const ServicesList = ({ services, taken, onToggleLost, onSaveServiceId }) => (
+  <div className="border border-neutral-200 rounded-2xl divide-y divide-neutral-100">
+    {services.map((s) => {
+      const b = serviceBilling(s);
+      const ready = !!s.vaultServiceId;
+      return (
+        <div key={s.name} className={`px-4 py-3 space-y-2 ${s.lost ? 'bg-red-50/40' : ''}`}>
+          <p className="truncate font-semibold text-neutral-900 text-[13px]">
+            {serviceLabel(s.name)}
+            {(s.qty || 1) > 1 ? ` ×${s.qty}` : ''}
+          </p>
+          {/* No Service ID yet: add it, or mark the service lost. Once it has one (it's in the vault), only the API details show. */}
+          {!ready ? (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-[80px_1fr] gap-x-2 items-center text-[13px]">
+                <span className="text-neutral-400">Service ID</span>
+                <ServiceIdInput taken={(v) => taken(v, s)} onSave={(v) => onSaveServiceId(s.name, v)} />
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={d.vaultId}
-                  onChange={(e) => setVaultIdDraft(s.name, e.target.value)}
-                  placeholder="Service ID"
-                  className="flex-1 min-w-0 border border-neutral-200 rounded-xl px-3 py-1.5 text-[12px] font-mono outline-none focus:border-neutral-400"
-                />
-                <button type="button" onClick={() => toggleDraft(s.name, 'documentsReceived')} className={toggleClass(d.documentsReceived)}>
-                  Docs received
-                </button>
-                <button type="button" onClick={() => toggleDraft(s.name, 'advanceReceived')} className={toggleClass(d.advanceReceived)}>
-                  Advance received
-                </button>
+                <button
+                type="button"
+                onClick={() => onToggleLost(s.name)}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-[12px] font-medium ${
+                  s.lost ? 'bg-red-100 border-red-200 text-red-600 hover:bg-red-200' : 'bg-white border-neutral-200 text-neutral-500 hover:text-neutral-800'
+                }`}
+              >
+                {s.lost ? <RotateCcw size={12} /> : <Ban size={12} />} {s.lost ? 'Reopen' : 'Mark lost'}
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-x-5 text-[13px]">
+              <div className="min-w-0">
+                <div className="grid grid-cols-[80px_1fr] gap-x-2 gap-y-1.5 items-center">
+                  <span className="text-neutral-400">Service ID</span>
+                  <span className="font-mono text-neutral-700 truncate">{s.vaultServiceId}</span>
+                  <span className="text-neutral-400">Invoice ID</span>
+                  <span className="font-mono text-neutral-700 truncate">{b.invoiceId || dash}</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5 items-center content-start min-w-0">
+                <span className="text-neutral-400">Status</span>
+                <span className="text-right text-neutral-700">{b.workStatus || dash}</span>
+                <span className="text-neutral-400">Stage</span>
+                <span className="text-right text-neutral-700">{b.workStage || dash}</span>
+                <span className="text-neutral-400">Docs received</span>
+                <span className="text-right">{yesNo(s.documentsReceived ?? null)}</span>
+                <span className="text-neutral-400 truncate">
+                  Advance received{b.advancePrice != null && <span className="tabular-nums"> · {inr(b.advancePrice)}</span>}
+                </span>
+                <span className="text-right">{yesNo(isPaid(b.advanceAmountReceived, b.advancePrice))}</span>
+                <span className="text-neutral-400 truncate">
+                  Service amt received{b.servicePrice != null && <span className="tabular-nums"> · {inr(b.servicePrice)}</span>}
+                </span>
+                <span className="text-right">{yesNo(isPaid(b.serviceAmountReceived, b.servicePrice))}</span>
               </div>
             </div>
-          );
-        })}
-      </div>
-
-      {/* Same inline search-to-add bar as the Leads/Qualify side panel — no modal, just type
-          and pick a service to add it straight to this client. */}
-      <LegalSearchSelect items={[]} onAdd={handleAddServiceByName} onIncrement={handleAddServiceByName} onDecrement={() => {}} placeholder="+ Add another service..." />
-
-      <button
-        type="button"
-        onClick={handleSaveAll}
-        disabled={!hasChanges && !saved}
-        className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl font-medium text-[13px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-neutral-900"
-      >
-        {saved ? (
-          <>
-            <Check size={14} /> Saved
-          </>
-        ) : (
-          'Save'
-        )}
-      </button>
-    </div>
-  );
-};
+          )}
+        </div>
+      );
+    })}
+  </div>
+);
 
 const LegalDocServicePage = () => {
   const [, setVersion] = useState(0);
@@ -409,9 +327,9 @@ const LegalDocServicePage = () => {
           pocName: client.pocType === 'agent' ? req.agentName : client.name || 'Unnamed client',
           pocPhone: client.pocType === 'agent' ? req.contact : client.phone || '',
           lastConnection: lastConnectionForClient(client),
-          invoiceId: client.invoiceId,
           serviceName: s.name,
           service: s,
+          billing: serviceBilling(s),
         });
       });
     });
@@ -542,33 +460,13 @@ const LegalDocServicePage = () => {
     bump();
   }
 
-  function handleToggleDocumentsReceived(lead, clientIndex, serviceName) {
-    toggleServiceDocumentsReceived(lead.agentId, lead.id, clientIndex, serviceName);
-    bump();
-  }
-
-  function handleToggleAdvanceReceived(lead, clientIndex, serviceName) {
-    toggleServiceAdvanceReceived(lead.agentId, lead.id, clientIndex, serviceName);
+  function handleSetServiceId(lead, clientIndex, serviceName, value) {
+    setServiceVaultId(lead.agentId, lead.id, clientIndex, serviceName, value);
     bump();
   }
 
   function handleToggleLost(lead, clientIndex, serviceName) {
     toggleServiceLost(lead.agentId, lead.id, clientIndex, serviceName);
-    bump();
-  }
-
-  function handleSetVaultId(lead, clientIndex, serviceName, vaultServiceId) {
-    setServiceVaultId(lead.agentId, lead.id, clientIndex, serviceName, vaultServiceId);
-    bump();
-  }
-
-  function handleAddServiceToClient(lead, clientIndex, serviceName) {
-    addServiceToClient(lead.agentId, lead.id, clientIndex, serviceName);
-    bump();
-  }
-
-  function handleSetInvoiceId(lead, clientIndex, invoiceId) {
-    setClientInvoiceId(lead.agentId, lead.id, clientIndex, invoiceId);
     bump();
   }
 
@@ -683,12 +581,17 @@ const LegalDocServicePage = () => {
               <th className="px-4 py-4">Name</th>
               <th className="px-4 py-4">Number</th>
               <th className="px-4 py-4">Connection Status</th>
-              <th className="px-4 py-4 min-w-[130px]">Invoice ID</th>
               <th className="px-4 py-4">Service Name</th>
+              <th className="px-4 py-4 min-w-[110px]">Invoice ID</th>
               <th className="px-4 py-4">Service ID</th>
+              <th className="px-4 py-4">Status</th>
+              <th className="px-4 py-4">Stage</th>
               <th className="px-4 py-4">Lost</th>
               <th className="px-4 py-4">Doc Received</th>
+              <th className="px-4 py-4">Adv Price</th>
               <th className="px-4 py-4">Adv Received</th>
+              <th className="px-4 py-4">Service Price</th>
+              <th className="px-4 py-4">Service Amt Received</th>
               <th className="px-4 py-4">Agent Name</th>
               <th className="px-4 py-4">Agent No</th>
               <th className="pl-4 pr-6 py-4">KAM</th>
@@ -789,20 +692,21 @@ const LegalDocServicePage = () => {
                       )}
                     </td>
                   )}
-                  {isFirstOfClient && (
-                    <td rowSpan={clientRowSpan} className="px-4 py-3 font-mono text-neutral-500 border-b border-neutral-100">
-                      {row.invoiceId || '—'}
-                    </td>
-                  )}
                   <td className="px-4 py-3 text-neutral-700 font-medium border-b border-neutral-100">{serviceLabel(row.serviceName)}</td>
+                  <td className="px-4 py-3 font-mono text-neutral-500 border-b border-neutral-100">{row.billing.invoiceId || '—'}</td>
                   <td className="px-4 py-3 font-mono text-neutral-500 border-b border-neutral-100">{row.service.vaultServiceId || '—'}</td>
+                  <td className="px-4 py-3 text-neutral-700 border-b border-neutral-100">{row.billing.workStatus || '—'}</td>
+                  <td className="px-4 py-3 text-neutral-700 border-b border-neutral-100">{row.billing.workStage || '—'}</td>
                   <td className="px-4 py-3 border-b border-neutral-100">
                     {row.service.lost && (
                       <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-100 text-red-700">Lost</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 border-b border-neutral-100">{boolBadge(row.service.documentsReceived)}</td>
-                  <td className="px-4 py-3 border-b border-neutral-100">{boolBadge(row.service.advanceReceived)}</td>
+                  <td className="px-4 py-3 border-b border-neutral-100">{yesNo(row.service.documentsReceived ?? null)}</td>
+                  <td className="px-4 py-3 border-b border-neutral-100 tabular-nums">{inr(row.billing.advancePrice)}</td>
+                  <td className="px-4 py-3 border-b border-neutral-100">{yesNo(isPaid(row.billing.advanceAmountReceived, row.billing.advancePrice))}</td>
+                  <td className="px-4 py-3 border-b border-neutral-100 tabular-nums">{inr(row.billing.servicePrice)}</td>
+                  <td className="px-4 py-3 border-b border-neutral-100">{yesNo(isPaid(row.billing.serviceAmountReceived, row.billing.servicePrice))}</td>
                   {isFirstOfRequest && (
                     <td rowSpan={requestRowSpan} className="px-4 py-3 text-neutral-700 border-b border-neutral-100">
                       {row.agentName}
@@ -926,7 +830,7 @@ const LegalDocServicePage = () => {
               </AgentIdentityCard>
 
               <div className="border border-neutral-200 rounded-2xl p-4">
-                <div className="grid grid-cols-2 gap-y-1.5 text-[13px] items-center">
+                <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-[13px] items-center">
                   <span className="text-neutral-400">Status</span>
                   <span
                     className={`inline-flex w-fit px-2 py-0.5 rounded-full text-[11px] font-medium ${
@@ -949,7 +853,7 @@ const LegalDocServicePage = () => {
               {panelClient && (
                 <>
                   <div className="border border-neutral-200 rounded-2xl p-4">
-                    <div className="grid grid-cols-2 gap-y-1.5 text-[13px] items-center">
+                    <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-[13px] items-center">
                       <span className="text-neutral-400">POC</span>
                       <span>
                         <span
@@ -984,22 +888,14 @@ const LegalDocServicePage = () => {
                     </div>
                   </div>
 
-                  <InvoiceIdField
-                    key={`${selectedLead.agentId}-${selectedLead.id}-${selected.clientIndex}-invoice`}
-                    client={panelClient}
-                    onSave={(v) => handleSetInvoiceId(selectedLead, selected.clientIndex, v)}
-                  />
-
-                  {/* Every service on this client — Service ID, Docs/Advance toggles and a
-                      Lost toggle per row, Add Service and a single Save for everything above it. */}
-                  <ServicesEditor
-                    key={`${selectedLead.agentId}-${selectedLead.id}-${selected.clientIndex}-services`}
+                  <ServicesList
                     services={panelClient.services}
-                    onSaveVaultId={(name, v) => handleSetVaultId(selectedLead, selected.clientIndex, name, v)}
-                    onToggleDocsReceived={(name) => handleToggleDocumentsReceived(selectedLead, selected.clientIndex, name)}
-                    onToggleAdvanceReceived={(name) => handleToggleAdvanceReceived(selectedLead, selected.clientIndex, name)}
+                    taken={(v, self) => {
+                      const hit = allServiceRows.find((r) => r.service !== self && (r.service.vaultServiceId || '').toLowerCase() === v.toLowerCase());
+                      return hit ? `${serviceLabel(hit.serviceName)} (Req ${hit.requestId})` : '';
+                    }}
                     onToggleLost={(name) => handleToggleLost(selectedLead, selected.clientIndex, name)}
-                    onAddServiceByName={(name) => handleAddServiceToClient(selectedLead, selected.clientIndex, name)}
+                    onSaveServiceId={(name, v) => handleSetServiceId(selectedLead, selected.clientIndex, name, v)}
                   />
                 </>
               )}
