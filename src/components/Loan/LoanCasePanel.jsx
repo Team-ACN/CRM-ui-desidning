@@ -164,6 +164,10 @@ const LoanCasePanel = ({ loanCase, onClose, onUpdated }) => {
   const [onlyWithNotes, setOnlyWithNotes] = useState(true);
   const [savedCase, setSavedCase] = useState(false);
 
+  // Agent payout (inside Case Details) — amount editable only while the payout is Ongoing.
+  const payout = loanCase.agentPayout;
+  const payoutEditable = payout?.status === 'Ongoing';
+
   // Stage section — collapsed by default, pick stage + optional note, Save appends history entry
   const [draftStage, setDraftStage] = useState(loanCase.stage || 'Case');
   const [stageNote, setStageNote] = useState('');
@@ -182,6 +186,7 @@ const LoanCasePanel = ({ loanCase, onClose, onUpdated }) => {
     lan: loanCase.lan && loanCase.lan !== '—' ? loanCase.lan : '',
     sanctionedAmount: loanCase.sanctionedAmount ?? '',
     disbursedAmount: loanCase.disbursedAmount ?? '',
+    payout: payout?.amount ?? '',
   });
 
   const hasCaseChanges =
@@ -189,7 +194,8 @@ const LoanCasePanel = ({ loanCase, onClose, onUpdated }) => {
     caseDraft.bankName.trim() !== (loanCase.bankName && loanCase.bankName !== '—' ? loanCase.bankName : '') ||
     caseDraft.lan.trim() !== (loanCase.lan && loanCase.lan !== '—' ? loanCase.lan : '') ||
     String(caseDraft.sanctionedAmount) !== String(loanCase.sanctionedAmount ?? '') ||
-    String(caseDraft.disbursedAmount) !== String(loanCase.disbursedAmount ?? '');
+    String(caseDraft.disbursedAmount) !== String(loanCase.disbursedAmount ?? '') ||
+    (payoutEditable && String(caseDraft.payout) !== String(payout.amount ?? ''));
 
   // Call log form — copied from Legal Doc panels exactly
   const [callForm, setCallForm] = useState({
@@ -232,6 +238,7 @@ const LoanCasePanel = ({ loanCase, onClose, onUpdated }) => {
       lan: caseDraft.lan.trim() || '—',
       sanctionedAmount: caseDraft.sanctionedAmount !== '' ? Number(caseDraft.sanctionedAmount) : null,
       disbursedAmount: caseDraft.disbursedAmount !== '' ? Number(caseDraft.disbursedAmount) : null,
+      ...(payoutEditable && caseDraft.payout !== '' ? { agentPayout: { ...payout, amount: Number(caseDraft.payout) } } : {}),
     });
     setSavedCase(true);
     setTimeout(() => setSavedCase(false), 1500);
@@ -534,6 +541,20 @@ const LoanCasePanel = ({ loanCase, onClose, onUpdated }) => {
                 />
               </div>
             </div>
+
+            {payout && (
+              <div>
+                <label className="block text-[12px] font-medium text-neutral-500 mb-1">Agent Payout (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={payoutEditable ? caseDraft.payout : payout.amount}
+                  onChange={(e) => setCaseDraft((d) => ({ ...d, payout: e.target.value }))}
+                  disabled={!payoutEditable}
+                  className="w-full border border-neutral-200 rounded-xl px-3 py-2 text-[13px] outline-none focus:border-neutral-400 transition-colors disabled:bg-neutral-50 disabled:text-neutral-500"
+                />
+              </div>
+            )}
 
             <button
               type="button"

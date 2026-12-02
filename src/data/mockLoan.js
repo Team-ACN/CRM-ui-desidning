@@ -1366,6 +1366,23 @@ export function addLoanCase(data) {
   return loanCase;
 }
 
+// Agent payout on a case: which agent gets paid, how much, and where it stands. Seeded from the
+// case stage (Disbursement → Credited, Rejected → Lost, else Ongoing). Only Ongoing is editable.
+export const LOAN_PAYOUT_STATUS_STYLES = {
+  Ongoing: 'bg-amber-100 text-amber-700',
+  Credited: 'bg-emerald-100 text-emerald-700',
+  Lost: 'bg-red-100 text-red-700',
+};
+mockLoanCases.forEach((c, i) => {
+  const agent = mockLoanAgents[i % mockLoanAgents.length];
+  c.agentPayout = {
+    agentName: agent.name,
+    cpid: agent.cpid,
+    amount: 2000 + (i % 4) * 1000,
+    status: c.stage === 'Disbursement' ? 'Credited' : c.stage === 'Rejected' ? 'Lost' : 'Ongoing',
+  };
+});
+
 export function updateLoanCase(id, updates) {
   const loanCase = mockLoanCases.find((c) => c.id === id);
   if (!loanCase) return null;

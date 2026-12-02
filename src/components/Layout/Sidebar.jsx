@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Home, Users, User, Building2, FileText, MessageSquare, LayoutDashboard, ChevronDown, IndianRupee, Layers, Upload, Zap, Scale, Landmark } from 'lucide-react';
+import { Home, Users, User, Building2, FileText, MessageSquare, LayoutDashboard, ChevronDown, IndianRupee, Layers, Upload, Zap, Scale, Landmark, Gift } from 'lucide-react';
 
 const Sidebar = () => {
   return (
@@ -31,6 +31,7 @@ const Sidebar = () => {
         <NavItem to="/enquiries" icon={<MessageSquare size={20} />} label="Enquiries" />
         <LegalDocNavGroup />
         <LoanNavGroup />
+        <RewardsNavGroup />
         <NavItem to="/qc-dashboard" icon={<LayoutDashboard size={20} />} label="QC Dashboard" />
         <NavItem to="/finance" icon={<IndianRupee size={20} />} label="Finance" />
         <NavItem to="/cms" icon={<Layers size={20} />} label="CMS" />
@@ -124,6 +125,57 @@ const LoanNavGroup = () => {
       {open && (
         <div className="mt-1 ml-8 space-y-1">
           {LOAN_SUB_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                `block px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-gray-100 text-gray-900'
+                    : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'
+                }`
+              }
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const REWARDS_SUB_ITEMS = [
+  { to: '/rewards/credited', label: 'Credited' },
+  { to: '/rewards/payout', label: 'Payout' },
+];
+
+const RewardsNavGroup = () => {
+  const location = useLocation();
+  const isInGroup = REWARDS_SUB_ITEMS.some((item) => location.pathname.startsWith(item.to));
+  const [open, setOpen] = useState(isInGroup);
+
+  return (
+    <div>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-colors ${
+          isInGroup ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'
+        }`}
+      >
+        <span className={isInGroup ? 'text-gray-900' : 'text-gray-500'}>
+          <Gift size={20} />
+        </span>
+        Rewards
+        <ChevronDown
+          size={16}
+          className={`ml-auto text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <div className="mt-1 ml-8 space-y-1">
+          {REWARDS_SUB_ITEMS.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

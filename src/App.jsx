@@ -34,6 +34,8 @@ import LegalDocPage from './components/LegalDoc/LegalDocPage';
 import LoanAgentsPage from './components/Loan/LoanAgentsPage';
 import LoanLeadsPage from './components/Loan/LoanLeadsPage';
 import LoanCasesPage from './components/Loan/LoanCasesPage';
+import ReferralPage from './components/Referral/ReferralPage';
+import AgentPayoutPage from './components/Referral/AgentPayoutPage';
 
 function App() {
   return (
@@ -81,6 +83,9 @@ function App() {
           <Route path="/loan/agents" element={<LoanAgentsPage />} />
           <Route path="/loan/leads" element={<LoanLeadsPage />} />
           <Route path="/loan/cases" element={<LoanCasesPage />} />
+          <Route path="/rewards" element={<Navigate to="/rewards/credited" replace />} />
+          <Route path="/rewards/credited" element={<ReferralPage key="credited" kind="credited" />} />
+          <Route path="/rewards/payout" element={<AgentPayoutPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>
       </Layout>
