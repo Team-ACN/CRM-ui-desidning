@@ -9,6 +9,7 @@ import {
   Check,
   Ban,
   RotateCcw,
+  RefreshCw,
   CheckCircle2,
   XCircle,
   Clock,
@@ -267,6 +268,18 @@ const LegalDocServicePage = () => {
   const [page, setPage] = useState(1);
   const [copiedKey, setCopiedKey] = useState(null);
   const [selected, setSelected] = useState(null);
+  // Vault sync: pulls docs / advance / service amount / invoice / status / stage for every
+  // service from the vault API (mocked as a short wait).
+  const [refreshing, setRefreshing] = useState(false);
+  const [vaultSyncedAt, setVaultSyncedAt] = useState(null);
+  function refreshVault() {
+    setRefreshing(true);
+    setTimeout(() => {
+      setRefreshing(false);
+      setVaultSyncedAt(Date.now());
+      bump();
+    }, 900);
+  }
   const [onlyWithNotes, setOnlyWithNotes] = useState(true);
   const [callForm, setCallForm] = useState({
     connectMedium: 'on call',
@@ -480,6 +493,16 @@ const LegalDocServicePage = () => {
         </div>
         <div className="flex items-center gap-3">
           <span className="font-medium text-neutral-400 px-3 py-1 bg-neutral-100 rounded-full">{rows.length} Services</span>
+          <button
+            type="button"
+            onClick={refreshVault}
+            disabled={refreshing}
+            title={vaultSyncedAt ? `Last synced ${relativeTime(vaultSyncedAt) || 'just now'}` : 'Pull the latest from the vault'}
+            className="flex items-center gap-1.5 h-8 px-3 rounded-full border border-neutral-200 bg-white text-neutral-700 font-medium hover:bg-neutral-50 disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+            {refreshing ? 'Refreshing…' : 'Refresh vault data'}
+          </button>
         </div>
       </header>
 
