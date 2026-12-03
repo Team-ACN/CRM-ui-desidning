@@ -2201,7 +2201,8 @@ export function toggleServiceAdvanceReceived(agentId, requestId, clientIndex, se
 // Billing for one service, as the API sends it: its own invoice, the service and advance price,
 // and how much of each has come in. Until the API is wired, records without these fields get a
 // stable mock (price list, advance = 50%, and per service: nothing paid / advance paid / fully paid).
-export const SERVICE_STAGES = ['Documents', 'Drafting', 'Submitted', 'Processing', 'Completed'];
+export const SERVICE_BUCKETS = ['Documents', 'Drafting', 'Submitted', 'Processing', 'Completed'];
+export const SERVICE_WORK_STAGES = ['Stage 1', 'Stage 2', 'Stage 3'];
 export const SERVICE_PROGRESS = ['In progress', 'On hold', 'Completed'];
 
 export function serviceBilling(service) {
@@ -2218,9 +2219,10 @@ export function serviceBilling(service) {
   // Some services have no invoice yet (the API hasn't sent one) — shown as "—".
   const invoiceId = service.invoiceId !== undefined ? service.invoiceId : seed % 5 === 0 ? null : `INV-${String(10000 + seed).slice(-5)}`;
   // Work stage and status, as the API reports them; nothing until there's a Service ID.
-  const workStage = service.workStage ?? (service.vaultServiceId ? SERVICE_STAGES[stage === 2 ? 3 + (seed % 2) : seed % 3] : null);
-  const workStatus = service.workStatus ?? (workStage === 'Completed' ? 'Completed' : workStage ? SERVICE_PROGRESS[seed % 4 === 0 ? 1 : 0] : null);
-  return { invoiceId, servicePrice, advancePrice, serviceAmountReceived, advanceAmountReceived, workStage, workStatus };
+  const bucket = service.bucket ?? (service.vaultServiceId ? SERVICE_BUCKETS[stage === 2 ? 3 + (seed % 2) : seed % 3] : null);
+  const workStatus = service.workStatus ?? (bucket === 'Completed' ? 'Completed' : bucket ? SERVICE_PROGRESS[seed % 4 === 0 ? 1 : 0] : null);
+  const workStage = service.workStage ?? (service.vaultServiceId ? SERVICE_WORK_STAGES[(seed + stage) % 3] : null);
+  return { invoiceId, servicePrice, advancePrice, serviceAmountReceived, advanceAmountReceived, bucket, workStatus, stage: workStage };
 }
 
 export function toggleServiceLost(agentId, requestId, clientIndex, serviceName) {

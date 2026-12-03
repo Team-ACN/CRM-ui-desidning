@@ -234,13 +234,19 @@ const ServicesList = ({ services, taken, onToggleLost, onSaveServiceId }) => (
                   <span className="font-mono text-neutral-700 truncate">{s.vaultServiceId}</span>
                   <span className="text-neutral-400">Invoice ID</span>
                   <span className="font-mono text-neutral-700 truncate">{b.invoiceId || dash}</span>
+                  <span className="text-neutral-400">Adv paid</span>
+                  <span className="tabular-nums text-neutral-700">{b.advanceAmountReceived != null ? inr(b.advanceAmountReceived) : dash}</span>
+                  <span className="text-neutral-400">Service paid</span>
+                  <span className="tabular-nums text-neutral-700">{b.serviceAmountReceived != null ? inr(b.serviceAmountReceived) : dash}</span>
                 </div>
               </div>
               <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5 items-center content-start min-w-0">
                 <span className="text-neutral-400">Status</span>
                 <span className="text-right text-neutral-700">{b.workStatus || dash}</span>
                 <span className="text-neutral-400">Stage</span>
-                <span className="text-right text-neutral-700">{b.workStage || dash}</span>
+                <span className="text-right text-neutral-700">{b.stage || dash}</span>
+                <span className="text-neutral-400">Bucket</span>
+                <span className="text-right text-neutral-700">{b.bucket || dash}</span>
                 <span className="text-neutral-400">Docs received</span>
                 <span className="text-right">{yesNo(s.documentsReceived ?? null)}</span>
                 <span className="text-neutral-400 truncate">
