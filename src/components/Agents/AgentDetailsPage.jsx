@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { AgentBusinessProfileForm } from './AgentBusinessProfile';
+import { getAgentProfile, saveAgentProfile, profileRows } from '../../data/mockAgentProfile';
 import { Search, Plus, Phone, Copy, Edit, ChevronDown, Check, X, Upload } from 'lucide-react';
 
 const mockInventories = [
@@ -21,6 +23,8 @@ const AgentDetailsPage = () => {
   const [activeTab, setActiveTab] = useState('inventory');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [transactionType, setTransactionType] = useState('resale');
+  const [profile, setProfile] = useState(() => getAgentProfile(id));
+  const [draft, setDraft] = useState(null);
 
   // Accordion states
   const [openSections, setOpenSections] = useState({
@@ -41,14 +45,18 @@ const AgentDetailsPage = () => {
     'Sold': 'bg-red-100 text-red-800 border-red-200'
   };
 
-  const AccordionHeader = ({ title, section, hasEdit = false }) => (
+  const AccordionHeader = ({ title, section, hasEdit = false, onEdit }) => (
     <div 
       className="flex items-center justify-between py-4 cursor-pointer hover:bg-gray-50 px-6 border-b border-gray-100 bg-white sticky top-0 z-10"
       onClick={() => toggleSection(section)}
     >
       <div className="flex items-center gap-2">
         <h3 className="font-bold text-sm text-gray-900">{title}</h3>
-        {hasEdit && <Edit size={14} className="text-gray-400" />}
+        {hasEdit && (
+          <button type="button" title="Edit" onClick={(e) => { e.stopPropagation(); onEdit?.(); }} className="text-gray-400 hover:text-gray-900">
+            <Edit size={14} />
+          </button>
+        )}
       </div>
       <ChevronDown 
         size={18} 
@@ -289,7 +297,7 @@ const AgentDetailsPage = () => {
             {/* Scrollable Content */}
             <div className="flex-1 overflow-y-auto pb-6">
               
-              <AccordionHeader title="User Details" section="user" hasEdit />
+              <AccordionHeader title="User Details" section="user" hasEdit onEdit={() => { setDraft(profile); setOpenSections((o) => ({ ...o, user: true })); }} />
               {openSections.user && (
                 <div className="pb-4 pt-2">
                   <InfoRow label="Name" value="Samarth Jangir" />
@@ -301,11 +309,20 @@ const AgentDetailsPage = () => {
                   <InfoRow label="Firm Size" value="" />
                   <InfoRow label="Area Of Operation" value="PAN Bangalore" />
                   <InfoRow label="Business Category" value="N/A" />
+                  {!draft && profileRows(profile).map(([l, v]) => <InfoRow key={l} label={l} value={v} />)}
                   <InfoRow label="Kam" value="Samarth" />
                   <InfoRow label="In Whatsapp Community" value="No" />
                   <InfoRow label="In Whatsapp Broadcast" value="" />
                   <InfoRow label="Date Of Verification" value="22/11/2024" />
                 </div>
+              )}
+              {openSections.user && draft && (
+                <AgentBusinessProfileForm
+                  draft={draft}
+                  setDraft={setDraft}
+                  onCancel={() => setDraft(null)}
+                  onSave={() => { saveAgentProfile(id, draft); setProfile(draft); setDraft(null); }}
+                />
               )}
 
               <AccordionHeader title="Plan Details" section="plan" />
